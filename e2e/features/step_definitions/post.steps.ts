@@ -27,9 +27,12 @@ Then('先頭の投稿は {string} である', async function (this: HirobaWorld,
   await expect(this.page.locator('article.post-card').first().locator('.caption')).toHaveText(caption)
 })
 
-Then('投稿 {string} のいいねは {int} 件になっている', async function (this: HirobaWorld, caption: string, count: number) {
-  await expect(this.postCard(caption).getByRole('button', { name: 'いいね' })).toHaveText(String(count))
-})
+Then(
+  '投稿 {string} のいいねは {int} 件になっている',
+  async function (this: HirobaWorld, caption: string, count: number) {
+    await expect(this.postCard(caption).getByRole('button', { name: 'いいね' })).toHaveText(String(count))
+  },
+)
 
 Then('投稿 {string} はいいね済みになっている', async function (this: HirobaWorld, caption: string) {
   await expect(this.postCard(caption).getByRole('button', { name: 'いいね' })).toHaveAttribute('aria-pressed', 'true')
@@ -46,9 +49,12 @@ When('投稿 {string} のいいねを押す', async function (this: HirobaWorld,
   await expect(button).not.toHaveAttribute('aria-pressed', before ?? '')
 })
 
-Then('投稿 {string} のコメントは {int} 件になっている', async function (this: HirobaWorld, caption: string, count: number) {
-  await expect(this.postCard(caption).getByRole('link', { name: 'コメント' })).toHaveText(String(count))
-})
+Then(
+  '投稿 {string} のコメントは {int} 件になっている',
+  async function (this: HirobaWorld, caption: string, count: number) {
+    await expect(this.postCard(caption).getByRole('link', { name: 'コメント' })).toHaveText(String(count))
+  },
+)
 
 When('投稿 {string} のコメント数を押す', async function (this: HirobaWorld, caption: string) {
   await this.postCard(caption).getByRole('link', { name: 'コメント' }).click()
@@ -62,9 +68,12 @@ When('投稿 {string} のペット名を押す', async function (this: HirobaWor
   await this.postCard(caption).locator('a.post-pet').click()
 })
 
-Then('投稿 {string} のペット名は {string} になっている', async function (this: HirobaWorld, caption: string, name: string) {
-  await expect(this.postCard(caption).locator('a.post-pet strong')).toHaveText(name)
-})
+Then(
+  '投稿 {string} のペット名は {string} になっている',
+  async function (this: HirobaWorld, caption: string, name: string) {
+    await expect(this.postCard(caption).locator('a.post-pet strong')).toHaveText(name)
+  },
+)
 
 Then('投稿 {string} に削除ボタンが表示されている', async function (this: HirobaWorld, caption: string) {
   await expect(this.postCard(caption).getByRole('button', { name: '削除', exact: true })).toBeVisible()
@@ -92,7 +101,10 @@ When(
   '{string} として写真 {string} とひとこと {string} を投稿する',
   async function (this: HirobaWorld, petName: string, file: string, caption: string) {
     await this.field('だれとして投稿？').selectOption({ label: petName })
-    await this.page.locator('label.file-label', { hasText: '写真を選ぶ' }).locator('input[type=file]').setInputFiles(fixture(file))
+    await this.page
+      .locator('label.file-label', { hasText: '写真を選ぶ' })
+      .locator('input[type=file]')
+      .setInputFiles(fixture(file))
     await this.field('ひとこと（任意）').fill(caption)
     await this.page.getByRole('button', { name: '投稿する', exact: true }).click()
   },

@@ -28,11 +28,16 @@ Then('{一覧}は次の順に並んでいる:', async function (this: HirobaWorl
   await expect(names(list(this, where))).toHaveText(table.raw().map((r) => r[0]))
 })
 
-Then('{一覧}には次のペットだけが表示されている（順不同）:', async function (this: HirobaWorld, where: string, table: DataTable) {
-  const expected = table.raw().map((r) => r[0])
-  await expect(names(list(this, where))).toHaveCount(expected.length)
-  await expect.poll(async () => (await names(list(this, where)).allTextContents()).sort()).toEqual([...expected].sort())
-})
+Then(
+  '{一覧}には次のペットだけが表示されている（順不同）:',
+  async function (this: HirobaWorld, where: string, table: DataTable) {
+    const expected = table.raw().map((r) => r[0])
+    await expect(names(list(this, where))).toHaveCount(expected.length)
+    await expect
+      .poll(async () => (await names(list(this, where)).allTextContents()).sort())
+      .toEqual([...expected].sort())
+  },
+)
 
 Then('{一覧}は空である', async function (this: HirobaWorld, where: string) {
   await expect(list(this, where).locator('li.pet-item')).toHaveCount(0)
@@ -60,11 +65,14 @@ Then(
   },
 )
 
-Then('{一覧}の {string} にフォローのボタンは表示されていない', async function (this: HirobaWorld, where: string, name: string) {
-  const item = this.petItem(name, list(this, where))
-  await expect(item).toBeVisible()
-  await expect(item.getByRole('button')).toHaveCount(0)
-})
+Then(
+  '{一覧}の {string} にフォローのボタンは表示されていない',
+  async function (this: HirobaWorld, where: string, name: string) {
+    const item = this.petItem(name, list(this, where))
+    await expect(item).toBeVisible()
+    await expect(item.getByRole('button')).toHaveCount(0)
+  },
+)
 
 Then(
   '{一覧}の {string} は {string} と表示されている',
@@ -73,15 +81,21 @@ Then(
   },
 )
 
-Then('{一覧}の {string} に虹の橋のバッジが表示されている', async function (this: HirobaWorld, where: string, name: string) {
-  await expect(this.petItem(name, list(this, where)).locator('.badge-memorial')).toHaveText('虹の橋')
-})
+Then(
+  '{一覧}の {string} に虹の橋のバッジが表示されている',
+  async function (this: HirobaWorld, where: string, name: string) {
+    await expect(this.petItem(name, list(this, where)).locator('.badge-memorial')).toHaveText('虹の橋')
+  },
+)
 
-Then('{一覧}の {string} に虹の橋のバッジは表示されていない', async function (this: HirobaWorld, where: string, name: string) {
-  const item = this.petItem(name, list(this, where))
-  await expect(item).toBeVisible()
-  await expect(item.locator('.badge-memorial')).toHaveCount(0)
-})
+Then(
+  '{一覧}の {string} に虹の橋のバッジは表示されていない',
+  async function (this: HirobaWorld, where: string, name: string) {
+    const item = this.petItem(name, list(this, where))
+    await expect(item).toBeVisible()
+    await expect(item.locator('.badge-memorial')).toHaveCount(0)
+  },
+)
 
 // ---- ペットのページ ----
 
@@ -100,9 +114,12 @@ Then('プロフィールに {string} とは表示されていない', async func
   await expect(profile(this)).not.toContainText(text)
 })
 
-Then('投稿数は {int}、フォロワーは {int} 人と表示されている', async function (this: HirobaWorld, posts: number, followers: number) {
-  await expect(profile(this).locator('.profile-stats')).toHaveText(`${posts} 投稿${followers} フォロワー`)
-})
+Then(
+  '投稿数は {int}、フォロワーは {int} 人と表示されている',
+  async function (this: HirobaWorld, posts: number, followers: number) {
+    await expect(profile(this).locator('.profile-stats')).toHaveText(`${posts} 投稿${followers} フォロワー`)
+  },
+)
 
 Then('誕生日の欄は {string} である', async function (this: HirobaWorld, text: string) {
   await expect(profile(this).locator('p', { hasText: '誕生日：' })).toHaveText(text)

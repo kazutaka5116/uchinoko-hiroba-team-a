@@ -70,5 +70,8 @@ Then('{string} にチェックが入っていない', async function (this: Hiro
 
 /** 写真の選択欄は見えないので、ラベルの中のファイル入力に直接ファイルを渡す */
 When('{string} でファイル {string} を選ぶ', async function (this: HirobaWorld, label: string, file: string) {
-  await this.page.locator('label.file-label', { hasText: label }).locator('input[type=file]').setInputFiles(fixture(file))
+  await this.page
+    .locator('label.file-label', { hasText: label })
+    .locator('input[type=file]')
+    .setInputFiles(fixture(file))
 })

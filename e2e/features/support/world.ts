@@ -113,8 +113,7 @@ export class HirobaWorld extends World {
       for (let page = 0; ; page++) {
         const res = await api.get(`/api/pets/${pet.id}/posts?page=${page}`)
         const posts = (await res.json()) as PostJson[]
-        const post =
-          posts.find((p) => p.caption === caption) ?? posts.find((p) => p.caption?.startsWith(caption))
+        const post = posts.find((p) => p.caption === caption) ?? posts.find((p) => p.caption?.startsWith(caption))
         if (post) return post.id
         if (posts.length === 0) break
       }
