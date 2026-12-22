@@ -63,6 +63,8 @@ tags:
     description: 投稿へのコメント
   - name: 画像
     description: アップロードした画像とサンプル画像の配信
+  - name: お知らせ
+    description: フォローしているペットの誕生日のお知らせ
   - name: テスト用
     description: テストのときだけ有効になる API（本番では 404）
 
@@ -574,6 +576,37 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/me/following/birthdays:
+    get:
+      tags: [お知らせ]
+      operationId: listFollowingBirthdays
+      summary: 今日が誕生日の、フォローしているペット
+      description: |
+        ログイン中のユーザーが今日受け取る、誕生日のお知らせを返します。「今日」は日本時間で判定します。
+        お知らせは毎日0時（日本時間）に書き込んだものを読み出します（docs/adr/0001-birthday-notification-storage.md）。
+        書き込むのは、フォローしていて、誕生日を公開していて、今日が誕生日のペットです。
+        書き込んだあとに誕生日を非公開にしたり、フォローをやめたりしても、その日のお知らせは残ります。
+        並び順は書き込んだ順です。
+      responses:
+        '200':
+          description: 誕生日のお知らせの一覧（なければ空の配列）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BirthdayNotification'
+              example:
+                - id: 1
+                  pet:
+                    id: 3
+                    name: ココ
+                    species: DOG
+                    avatarUrl: /api/images/seed-avatar-coco.svg
+                    memorial: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/pets/{petId}/follow:
     parameters:
       - name: petId
@@ -1078,7 +1111,7 @@ paths:
       description: |
         アプリの「今」を、指定した時刻にずらします。ずらしたあとも時間は進みます。
         「今日」は日本時間で判定するので、日本時間の日付で考えます。
-        サーバーの設定 `app.test-clock.enabled=true` のときだけ有効です（E2E だけで有効にします）。無効のときは 404 になります。
+        サーバーの設定 `app.test-api.enabled=true` のときだけ有効です（E2E と API テストで有効にします）。無効のときは 404 になります。
         サーバー全体の時計を変えるので、テストが終わったら `DELETE` で戻してください。
       requestBody:
         required: true
@@ -1117,10 +1150,27 @@ paths:
       summary: アプリの「今」をシステムの時刻に戻す（テスト用）
       description: |
         `PUT` でずらした「今」を、システムの時刻に戻します。ずらしていなくても 204 を返します。
-        `app.test-clock.enabled=true` のときだけ有効です。無効のときは 404 になります。
+        `app.test-api.enabled=true` のときだけ有効です。無効のときは 404 になります。
       responses:
         '204':
           description: 「今」を戻した
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: テスト用の API が無効になっている
+
+  /api/test/birthday-notifications:
+    post:
+      tags: [テスト用]
+      operationId: createBirthdayNotificationsNow
+      summary: 誕生日のお知らせの書き込みを今すぐ実行する（テスト用）
+      description: |
+        毎日0時（日本時間）に行う、誕生日のお知らせの書き込みを、今の「今日」で実行します。
+        同じ日に何度実行しても、お知らせは重なりません。
+        `app.test-api.enabled=true` のときだけ有効です。無効のときは 404 になります。
+      responses:
+        '204':
+          description: 書き込んだ
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -1311,6 +1361,18 @@ components:
         memorial:
           type: boolean
           description: メモリアルアカウントか
+
+    BirthdayNotification:
+      type: object
+      description: 誕生日のお知らせ（今日が誕生日の、フォローしているペット）
+      required: [id, pet]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: お知らせの ID
+        pet:
+          $ref: '#/components/schemas/PetSummary'
 
     PetResponse:
       type: object

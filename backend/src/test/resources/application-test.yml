@@ -2,3 +2,6 @@ app:
   upload-dir: ${java.io.tmpdir}/uchinoko-hiroba-test-uploads
   seed:
     enabled: false
+  # テストから「今」を指定したり、0時の処理を実行したりする API（/api/test/**）を使う
+  test-api:
+    enabled: true

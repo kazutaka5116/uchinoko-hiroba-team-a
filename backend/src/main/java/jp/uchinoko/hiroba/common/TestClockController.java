@@ -9,11 +9,11 @@ import org.springframework.web.bind.annotation.*;
 
 /**
  * テストから、アプリの「今」を指定する API。
- * {@code app.test-clock.enabled=true} のときだけ有効になる（E2E の e2e/run.sh が指定する）。本番では無効なので 404 になる。
+ * {@code app.test-api.enabled=true} のときだけ有効になる（E2E の e2e/run.sh と、API テストのプロファイルが指定する）。本番では無効なので 404 になる。
  */
 @RestController
 @RequestMapping("/api/test/clock")
-@ConditionalOnProperty(name = "app.test-clock.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "app.test-api.enabled", havingValue = "true")
 public class TestClockController {
 
     private final AppClock clock;

@@ -32,6 +32,6 @@ app:
   seed:
     # 起動時、DBが空ならサンプルデータを入れる
     enabled: true
-  test-clock:
-    # true にすると、テストから「今」を指定する API（/api/test/clock）が使える。E2E だけで有効にする
+  test-api:
+    # true にすると、テスト用の API（/api/test/**）が使える。「今」の指定や、0時の処理の実行。E2E と API テストだけで有効にする
     enabled: false
