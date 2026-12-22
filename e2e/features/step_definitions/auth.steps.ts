@@ -20,8 +20,10 @@ When(
 )
 
 When('次の内容で新規登録する:', async function (this: HirobaWorld, table: DataTable) {
+  // 表のセルは前後の空白が取り除かれるので、空白だけの値は "   " のように引用符で囲んで書く
+  const unquote = (v: string) => v.replace(/^"(.*)"$/, '$1')
   const input = table.rowsHash()
-  await this.field('飼い主のニックネーム').fill(input['ニックネーム'])
+  await this.field('飼い主のニックネーム').fill(unquote(input['ニックネーム']))
   await this.field('メールアドレス').fill(input['メールアドレス'])
   await this.field('パスワード（8文字以上）').fill(input['パスワード'])
   await this.page.getByRole('button', { name: '登録する', exact: true }).click()

@@ -16,9 +16,23 @@ cd backend && ./mvnw package      # バックエンドをビルドする
 cd frontend && npm run dev
 cd frontend && npm run typecheck  # tsc --noEmit。設定済みの静的チェックはこれだけ
 cd frontend && npm run build      # 型チェック + vite build
+cd backend && ./mvnw test         # API テスト（Karate）。Testcontainers で PostgreSQL を起動するので、コンテナエンジンが必要
+cd e2e && npm test                # 画面テストとシナリオテスト（Cucumber + Playwright）。専用の DB・バックエンド・フロントエンドを起動し、終わったら止める
+cd e2e && npm run test:screens    # 画面テストだけ（test:scenarios でシナリオテストだけ）
+cd e2e && ./run.sh features/screens/pet.feature   # ファイルやタグ（--tags @要確認）で絞って実行する
+cd api-test && npm run check-endpoints            # コードのエンドポイントが docs/openapi.yaml に載っているかを確かめる
 ```
 
-テストはない（`backend/src/test` もフロントエンドのテストランナーもない）。リンターも設定されていない。
+リンターは設定されていない。
+
+## テスト
+
+テストの方針、層の分け方、書き方の決まりは [docs/test-strategy.md](docs/test-strategy.md) にある。テストを書いたり直したりする前に読むこと。要点：
+
+- API の約束ごとは `backend/src/test/resources/karate/`（機能ごとの feature）で確かめる。画面は `e2e/features/screens/`（画面ごと）、画面や飼い主をまたぐ流れは `e2e/features/scenarios/` で確かめる。
+- テストは今の振る舞いをそのまま記録する。意図と違いそうな挙動は直さずに `@要確認` を付ける。API の側のものは `docs/open-questions.md` に書く。
+- シナリオ名は日本語で書き、必要なデータはシナリオごとに自分で作る。E2E では、シナリオの前に毎回 DB をサンプルデータの状態に戻すので、サンプルの飼い主には頼ってよい。
+- API の仕様書は `docs/openapi.yaml`。API を変えたら仕様書も直し、`npx @redocly/cli lint docs/openapi.yaml` と `check-endpoints` を通す。
 
 データを初期状態に戻すには `podman compose down -v && rm -rf backend/uploads` を実行してからバックエンドを起動し直す。DB が空なら `DataSeeder` がサンプルデータを入れ直す（サンプルのログイン：`hana@example.com` / `taro@example.com` / `yuki@example.com`、パスワードはすべて `password123`）。
 

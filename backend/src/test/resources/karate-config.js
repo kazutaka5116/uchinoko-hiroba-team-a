@@ -7,5 +7,7 @@ function fn() {
   };
   karate.configure('connectTimeout', 5000);
   karate.configure('readTimeout', 10000);
+  // 入力チェックのメッセージは Accept-Language で言語が変わるので、日本語にそろえる
+  karate.configure('headers', { 'Accept-Language': 'ja' });
   return config;
 }

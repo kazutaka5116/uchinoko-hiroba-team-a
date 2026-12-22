@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "./run.sh",
-    "test:auth": "./run.sh features/auth.feature",
+    "test:screens": "./run.sh features/screens",
+    "test:scenarios": "./run.sh features/scenarios",
     "cucumber": "cucumber-js",
     "typecheck": "tsc --noEmit"
   },

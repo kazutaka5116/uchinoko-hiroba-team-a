@@ -48,6 +48,7 @@ After(async function (this: HirobaWorld, { result }) {
     this.attach(await this.page.screenshot({ fullPage: true }), 'image/png')
   }
   await this.context.close()
+  await this.disposeApis()
 })
 
 AfterAll(async () => {
