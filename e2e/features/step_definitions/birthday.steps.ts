@@ -6,6 +6,9 @@
 //
 // お知らせを画面のどこに出すかは未定なので、場所に頼らず、名前が「誕生日のお知らせ」の領域（region）で探す。
 // 画面の側では <section aria-label="誕生日のお知らせ"> のように名前を付ける。場所が決まったら、開く画面だけを直す。
+//
+// お知らせの1件は、領域の中のリスト項目（listitem）で、子の名前を含むもの。
+// 最新の投稿へは、その項目の中の、名前に「最新の投稿」を含むリンクで進む（投稿が1件もない子をどうするかは未定なので、ここでは決めない）。
 import { Given, Then, When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { HirobaWorld } from '../support/world'
@@ -34,6 +37,16 @@ When('誕生日のお知らせを見る', async function (this: HirobaWorld) {
   await this.open('/')
   await loaded
   await expect(this.page.getByText('読み込み中…')).toHaveCount(0)
+})
+
+/** お知らせの1件（子の名前で探す） */
+const notification = (world: HirobaWorld, name: string) =>
+  notifications(world).getByRole('listitem').filter({ hasText: name })
+
+When('誕生日のお知らせの {string} から最新の投稿に進む', async function (this: HirobaWorld, name: string) {
+  await notification(this, name)
+    .getByRole('link', { name: /最新の投稿/ })
+    .click()
 })
 
 Then('誕生日のお知らせに {string} が出ている', async function (this: HirobaWorld, name: string) {
