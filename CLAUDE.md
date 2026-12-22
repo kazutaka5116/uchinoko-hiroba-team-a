@@ -31,6 +31,8 @@ cd frontend && npm run format     # Prettier で整形する（e2e も同じ）�
 
 Formatter と Linter のルールは最小限にしている。ルールを足すときは、今のコードで違反がどれだけ出るかを先に確かめること。
 
+Claude Code の Hooks（`.claude/settings.json`、スクリプトは `.claude/hooks/`）が、ファイルを編集するたびにそのファイルを整形して Linter で検査する。作業を終える前には、変更があれば `./check.sh` を実行する。違反や失敗が返ってきたら直すこと。同じ失敗で2回続けて止められると、フックはそれ以上止めず、人への報告に切り替える。
+
 ## テスト
 
 テストの方針、層の分け方、書き方の決まりは [docs/test-strategy.md](docs/test-strategy.md) にある。テストを書いたり直したりする前に読むこと。要点：
