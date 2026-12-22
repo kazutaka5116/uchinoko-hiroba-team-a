@@ -45,6 +45,14 @@ export interface PetSummary {
   memorial: boolean
 }
 
+/** 誕生日のお知らせ（今日が誕生日の、フォローしている子） */
+export interface BirthdayNotification {
+  id: number
+  pet: PetSummary
+  /** いちばん新しい投稿の ID（お祝いコメントを書きに行く先）。投稿がなければ null */
+  latestPostId: number | null
+}
+
 export interface Post {
   id: number
   pet: PetSummary

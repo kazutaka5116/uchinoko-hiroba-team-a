@@ -1,4 +1,4 @@
-import type { Comment, Me, Pet, PetInput, Post } from './types'
+import type { BirthdayNotification, Comment, Me, Pet, PetInput, Post } from './types'
 
 /** API がエラーを返したときの例外。message はそのまま画面に出せる日本語。 */
 export class ApiError extends Error {
@@ -53,6 +53,7 @@ export const api = {
   },
   follow: (petId: number) => request<void>(`/api/pets/${petId}/follow`, { method: 'PUT' }),
   unfollow: (petId: number) => request<void>(`/api/pets/${petId}/follow`, { method: 'DELETE' }),
+  birthdays: () => request<BirthdayNotification[]>('/api/me/following/birthdays'),
 
   // 投稿
   timeline: (page = 0) => request<Post[]>(`/api/timeline?page=${page}`),

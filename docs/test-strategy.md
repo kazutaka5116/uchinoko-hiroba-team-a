@@ -26,7 +26,8 @@
 
 ## 3. API テスト（Karate）
 
-- 機能ごとに feature ファイルを分ける：`auth`・`pets`・`follow`・`posts`・`likes`・`comments`・`images`（全部で 143 シナリオ）。
+- 機能ごとに feature ファイルを分ける：`auth`・`pets`・`follow`・`posts`・`likes`・`comments`・`images`・`birthdays`（全部で 154 シナリオ）。
+- `birthdays` はテスト用 API（`/api/test/**`、テストのプロファイルだけで有効）で「今」を指定する。サーバー全体の時計を変えるので、このファイルは `@parallel=false` で、シナリオを順に動かす。
 - データを作る処理は `common/`（`create-pet.feature`・`create-post.feature`・`add-comment.feature`）にまとめ、シナリオから呼ぶ。
 - サンプルデータは読み込まない（テスト用のプロファイルで `DataSeeder` を止めている）。シナリオごとに新しい飼い主を登録する。
 - 実行：`cd backend && ./mvnw test`

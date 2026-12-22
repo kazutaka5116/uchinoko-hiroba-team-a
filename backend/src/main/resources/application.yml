@@ -32,3 +32,6 @@ app:
   seed:
     # 起動時、DBが空ならサンプルデータを入れる
     enabled: true
+  test-api:
+    # true にすると、テスト用の API（/api/test/**）が使える。「今」の指定や、0時の処理の実行。E2E と API テストだけで有効にする
+    enabled: false
