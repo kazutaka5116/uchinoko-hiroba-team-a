@@ -3,10 +3,14 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { HTTP_METHODS, rawSpec } from './lib/spec.mjs'
+import { parse } from 'yaml'
 
 const REPO = fileURLToPath(new URL('..', import.meta.url))
 const SRC = join(REPO, 'backend/src/main/java')
+// OPENAPI_SPEC で別の仕様書を指定できる（スクリプト自体の動作確認用）
+const SPEC_PATH = process.env.OPENAPI_SPEC ?? join(REPO, 'docs/openapi.yaml')
+const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options']
+const rawSpec = parse(readFileSync(SPEC_PATH, 'utf8'))
 
 function javaFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>

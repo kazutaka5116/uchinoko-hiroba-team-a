@@ -6,12 +6,9 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "check-endpoints": "node check-endpoints.mjs",
-    "test": "node --test --test-concurrency=1"
+    "check-endpoints": "node check-endpoints.mjs"
   },
   "devDependencies": {
-    "ajv": "8.20.0",
-    "ajv-formats": "3.0.1",
     "yaml": "2.9.1"
   }
 }
