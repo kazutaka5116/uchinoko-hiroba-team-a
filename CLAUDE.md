@@ -14,7 +14,7 @@ podman compose up -d              # DB だけ起動（Docker でも動く。エ�
 cd backend && ./mvnw spring-boot:run
 cd backend && ./mvnw package      # バックエンドをビルドする
 cd frontend && npm run dev
-cd frontend && npm run typecheck  # tsc --noEmit。設定済みの静的チェックはこれだけ
+cd frontend && npm run typecheck  # tsc --noEmit
 cd frontend && npm run build      # 型チェック + vite build
 cd backend && ./mvnw test         # API テスト（Karate）。Testcontainers で PostgreSQL を起動するので、コンテナエンジンが必要
 cd e2e && npm test                # 画面テストとシナリオテスト（Cucumber + Playwright）。専用の DB・バックエンド・フロントエンドを起動し、終わったら止める
@@ -23,7 +23,13 @@ cd e2e && ./run.sh features/screens/pet.feature   # ファイルやタグ（--ta
 cd api-test && npm run check-endpoints            # コードのエンドポイントが docs/openapi.yaml に載っているかを確かめる
 ```
 
-リンターは設定されていない。
+```bash
+./check.sh                        # 整形・検査・型チェック・OpenAPI の確認・API テストをまとめて実行する（E2E は含めない）。作業を終える前に通すこと
+cd backend && ./mvnw spotless:apply   # Java を整形する（palantir-java-format）。検査は ./mvnw checkstyle:check（ルールは backend/checkstyle.xml）
+cd frontend && npm run format     # Prettier で整形する（e2e も同じ）。検査は npm run lint（ESLint）
+```
+
+Formatter と Linter のルールは最小限にしている。ルールを足すときは、今のコードで違反がどれだけ出るかを先に確かめること。
 
 ## テスト
 
