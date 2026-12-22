@@ -63,6 +63,8 @@ tags:
     description: 投稿へのコメント
   - name: 画像
     description: アップロードした画像とサンプル画像の配信
+  - name: テスト用
+    description: テストのときだけ有効になる API（本番では 404）
 
 paths:
   /api/auth/register:
@@ -1067,6 +1069,62 @@ paths:
               example:
                 message: 画像が見つかりません
                 errors: {}
+
+  /api/test/clock:
+    put:
+      tags: [テスト用]
+      operationId: setTestClock
+      summary: アプリの「今」を指定する（テスト用）
+      description: |
+        アプリの「今」を、指定した時刻にずらします。ずらしたあとも時間は進みます。
+        「今日」は日本時間で判定するので、日本時間の日付で考えます。
+        サーバーの設定 `app.test-clock.enabled=true` のときだけ有効です（E2E だけで有効にします）。無効のときは 404 になります。
+        サーバー全体の時計を変えるので、テストが終わったら `DELETE` で戻してください。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [now]
+              properties:
+                now:
+                  type: string
+                  format: date-time
+                  description: 「今」にする時刻。オフセット付きの ISO 8601 形式
+            example:
+              now: '2027-05-11T00:00:00+09:00'
+      responses:
+        '204':
+          description: 「今」をずらした
+        '400':
+          description: |
+            - `now` がない：`ErrorResponse` で返る
+            - `now` が日時として読み取れない：Spring Boot 標準の形（`SpringDefaultError`）で返る
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - $ref: '#/components/schemas/SpringDefaultError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: テスト用の API が無効になっている
+    delete:
+      tags: [テスト用]
+      operationId: resetTestClock
+      summary: アプリの「今」をシステムの時刻に戻す（テスト用）
+      description: |
+        `PUT` でずらした「今」を、システムの時刻に戻します。ずらしていなくても 204 を返します。
+        `app.test-clock.enabled=true` のときだけ有効です。無効のときは 404 になります。
+      responses:
+        '204':
+          description: 「今」を戻した
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: テスト用の API が無効になっている
 
 components:
   securitySchemes:

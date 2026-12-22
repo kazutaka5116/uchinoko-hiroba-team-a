@@ -63,7 +63,7 @@ echo "==> DB を起動します（:${DB_PORT}、${ENGINE}）"
 echo "==> バックエンドを起動します（:${BACKEND_PORT}、ログ：e2e/.tmp/backend.log）"
 (
   cd "$ROOT_DIR/backend"
-  exec ./mvnw -q spring-boot:run -Dspring-boot.run.arguments="--server.port=$BACKEND_PORT --spring.datasource.url=jdbc:postgresql://localhost:$DB_PORT/hiroba --app.upload-dir=$TMP_DIR/uploads"
+  exec ./mvnw -q spring-boot:run -Dspring-boot.run.arguments="--server.port=$BACKEND_PORT --spring.datasource.url=jdbc:postgresql://localhost:$DB_PORT/hiroba --app.upload-dir=$TMP_DIR/uploads --app.test-clock.enabled=true"
 ) >"$TMP_DIR/backend.log" 2>&1 &
 backend_pid=$!
 

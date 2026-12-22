@@ -86,6 +86,26 @@ export class HirobaWorld extends World {
     return api
   }
 
+  /** アプリの「今」をずらしたか。ずらしたら、シナリオの終わりに戻す */
+  private clockChanged = false
+
+  /** アプリの「今」を指定する（バックエンドのテスト用 API。サーバー全体の時計が変わる） */
+  async setNow(now: string) {
+    this.clockChanged = true
+    const api = await this.apiAs('はな')
+    const res = await api.put('/api/test/clock', { data: { now } })
+    if (!res.ok()) throw new Error(`「今」を指定できませんでした：${now}（${res.status()}）${await res.text()}`)
+  }
+
+  /** ずらした「今」をシステムの時刻に戻す。ほかのシナリオに持ち越さないよう、シナリオの終わりに呼ぶ */
+  async resetClock() {
+    if (!this.clockChanged) return
+    const api = await this.apiAs('はな')
+    const res = await api.delete('/api/test/clock')
+    if (!res.ok()) throw new Error(`「今」を戻せませんでした（${res.status()}）`)
+    this.clockChanged = false
+  }
+
   async disposeApis() {
     for (const api of this.apis.values()) await api.dispose()
     this.apis.clear()
