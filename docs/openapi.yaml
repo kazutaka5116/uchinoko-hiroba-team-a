@@ -1,0 +1,1567 @@
+openapi: 3.1.0
+info:
+  title: うちの子ひろば API
+  version: 0.1.0
+  description: |
+    ペットSNS「うちの子ひろば」のバックエンド（Spring Boot）の REST API です。
+    この仕様書は `backend/src/main/java/jp/uchinoko/hiroba/` のコードから書き起こしています。
+
+    ## 認証
+    セッション Cookie（`JSESSIONID`、HttpOnly、SameSite=Lax）で認証します。
+    `POST /api/auth/register` か `POST /api/auth/login` に成功すると Cookie が発行され、以後のリクエストに自動で付きます。
+    セッションはサーバーのメモリに保存するため、バックエンドを再起動するとログアウト状態になります。
+    CSRF トークンは使いません。
+
+    ログインなしで使えるのは次の3つだけです。それ以外の `/api/**` は、ログインしていないと
+    **401（本文なし）** を返します。
+    - `POST /api/auth/register`
+    - `POST /api/auth/login`
+    - `GET /api/images/{key}`
+
+    `POST /api/auth/logout` は、ログインしていなくても 204 を返します。
+
+    ## エラーの形
+    アプリが判断したエラーは、次の形の JSON で返します（`ErrorResponse`）。`message` はそのまま画面に出せる日本語です。
+    ```json
+    {"message": "ペットが見つかりません", "errors": {}}
+    ```
+    入力チェック（Bean Validation）のエラーでは、`errors` に項目名ごとのメッセージが入ります。
+    項目ごとのメッセージは Bean Validation の標準メッセージで、`Accept-Language` によって言語が変わります（例は日本語の場合）。
+
+    次のエラーはアプリの例外ハンドラーを通らず、Spring Boot 標準の形（`SpringDefaultError`）で返ります。
+    - JSON が壊れている、`species` に定義外の値を入れたなど、本文を読み取れない（400）
+    - 必須のクエリ・フォーム項目がない（400）
+    - パスの ID が数値でない（400）
+    - リクエストの Content-Type が違う（JSON の API に JSON 以外、画像の API に multipart/form-data 以外を送った）（415）
+    - そのほか想定外のエラー（500）
+
+    ## 日時
+    日時はすべて UTC の ISO 8601 形式の文字列です（例：`2026-12-21T09:30:00Z`）。実際の値には小数秒が付きます（例：`2026-12-18T23:28:38.166384Z`）。
+
+    ## ページング
+    投稿の一覧（タイムライン、ペットごとの投稿）は、`page`（0 始まり）で1ページ20件ずつ返します。
+    負の値は 0 として扱います。返ってきた件数が20件より少なければ、そこが最後のページです。
+servers:
+  - url: http://localhost:5173
+    description: 開発環境（Vite の開発サーバー。/api をバックエンドへ転送する）
+  - url: http://localhost:8080
+    description: バックエンドに直接アクセスする場合
+security:
+  - sessionCookie: []
+tags:
+  - name: 認証
+    description: ユーザー登録・ログイン・ログアウト
+  - name: ペット
+    description: ペットの登録・検索・プロフィール
+  - name: フォロー
+    description: ペットのフォロー
+  - name: 投稿
+    description: 写真の投稿・タイムライン
+  - name: いいね
+    description: 投稿へのいいね
+  - name: コメント
+    description: 投稿へのコメント
+  - name: 画像
+    description: アップロードした画像とサンプル画像の配信
+
+paths:
+  /api/auth/register:
+    post:
+      tags: [認証]
+      operationId: register
+      summary: ユーザー登録
+      description: |
+        飼い主のアカウントを作ります。登録に成功すると、そのままログイン状態になり、セッション Cookie が発行されます。
+        メールアドレスは大文字・小文字を区別せずに重複をチェックします。メールアドレスと表示名は前後の空白を取り除いて保存します。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              email: sakura@example.com
+              password: password123
+              displayName: さくら
+      responses:
+        '201':
+          description: 登録してログインした。`Set-Cookie` でセッション Cookie を返す
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetSessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+              example:
+                id: 4
+                email: sakura@example.com
+                displayName: さくら
+        '400':
+          description: 入力内容に誤りがある（メールアドレスの形式、パスワードが8文字未満など）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: 入力内容を確認してください
+                errors:
+                  email: 電子メールアドレスとして正しい形式にしてください
+                  password: 8 から 100 の間のサイズにしてください
+        '409':
+          description: このメールアドレスはすでに登録されている
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: このメールアドレスはすでに登録されています
+                errors: {}
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/auth/login:
+    post:
+      tags: [認証]
+      operationId: login
+      summary: ログイン
+      description: |
+        メールアドレスとパスワードでログインします。メールアドレスは大文字・小文字を区別しません。
+        成功するとセッション Cookie が発行されます。すでにセッションがある場合は、セッション固定攻撃への対策としてセッション ID を振り直します。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: hana@example.com
+              password: password123
+      responses:
+        '200':
+          description: ログインした。`Set-Cookie` でセッション Cookie を返す
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetSessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+              example:
+                id: 1
+                email: hana@example.com
+                displayName: はな
+        '400':
+          description: メールアドレスかパスワードが空
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: 入力内容を確認してください
+                errors:
+                  password: 空白は許可されていません
+        '401':
+          description: メールアドレスが登録されていない、またはパスワードが違う（どちらかは区別しない）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: メールアドレスまたはパスワードが違います
+                errors: {}
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/auth/logout:
+    post:
+      tags: [認証]
+      operationId: logout
+      summary: ログアウト
+      description: |
+        セッションを破棄します。Spring Security のログアウト機能が処理します。
+        ログインしていなくてもエラーにはならず、204 を返します。
+      security: []
+      responses:
+        '204':
+          description: ログアウトした
+
+  /api/auth/me:
+    get:
+      tags: [認証]
+      operationId: getMe
+      summary: ログイン中のユーザー
+      description: |
+        ログイン中のユーザーを返します。画面は起動時にこれを呼んで、ログインしているかを確かめます。
+        表示名はログインした時点の値です。
+      responses:
+        '200':
+          description: ログイン中のユーザー
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+              example:
+                id: 1
+                email: hana@example.com
+                displayName: はな
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/pets:
+    get:
+      tags: [ペット]
+      operationId: searchPets
+      summary: ペットを探す
+      description: |
+        名前の部分一致（大文字・小文字を区別しない）でペットを探し、登録が新しい順に返します。
+        `q` を省略するか空にすると、すべてのペットを返します。ページングはありません。
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: 名前に含まれる文字列。前後の空白は無視する
+          schema:
+            type: string
+          example: ポ
+      responses:
+        '200':
+          description: 見つかったペットの一覧（見つからなければ空の配列）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PetResponse'
+              example:
+                - id: 1
+                  name: ポチ
+                  species: DOG
+                  bio: 柴犬の男の子。ボールを追いかけるのが大好き。
+                  avatarUrl: /api/images/seed-avatar-pochi.svg
+                  owner:
+                    id: 1
+                    displayName: はな
+                  birthday:
+                    year: 2019
+                    month: 5
+                    day: 10
+                  birthdayPublic: true
+                  memorial: false
+                  followerCount: 2
+                  postCount: 2
+                  followedByMe: true
+                  mine: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [ペット]
+      operationId: createPet
+      summary: ペットを登録する
+      description: |
+        ログイン中のユーザーを飼い主として、ペットを登録します。プロフィール画像は、登録後に
+        `POST /api/pets/{id}/avatar` で設定します。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PetRequest'
+            examples:
+              全部入り:
+                value:
+                  name: ポチ
+                  species: DOG
+                  bio: 柴犬の男の子。ボールを追いかけるのが大好き。
+                  birthYear: 2019
+                  birthMonth: 5
+                  birthDay: 10
+                  birthdayPublic: true
+                  memorial: false
+              年が不明:
+                value:
+                  name: ミケ
+                  species: CAT
+                  bio: null
+                  birthYear: null
+                  birthMonth: 10
+                  birthDay: 3
+                  birthdayPublic: false
+                  memorial: false
+      responses:
+        '201':
+          description: 登録したペット。プロフィール画像は未設定（null）、フォロワー数と投稿数は 0
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PetResponse'
+              examples:
+                登録した直後:
+                  value:
+                    id: 6
+                    name: ポチ
+                    species: DOG
+                    bio: 柴犬の男の子。ボールを追いかけるのが大好き。
+                    avatarUrl: null
+                    owner:
+                      id: 1
+                      displayName: はな
+                    birthday:
+                      year: 2019
+                      month: 5
+                      day: 10
+                    birthdayPublic: true
+                    memorial: false
+                    followerCount: 0
+                    postCount: 0
+                    followedByMe: false
+                    mine: true
+        '400':
+          $ref: '#/components/responses/PetValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/pets/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PetIdPath'
+    get:
+      tags: [ペット]
+      operationId: getPet
+      summary: ペットのプロフィール
+      description: |
+        ペットのプロフィールを返します。誕生日が非公開で、見ている人が飼い主でない場合、`birthday` は null になります。
+      responses:
+        '200':
+          description: ペットのプロフィール
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PetResponse'
+              examples:
+                飼い主以外が見た場合:
+                  $ref: '#/components/examples/PochiAsOtherUser'
+                誕生日が非公開で飼い主以外が見た場合:
+                  $ref: '#/components/examples/PrivateBirthdayAsOtherUser'
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PetNotFound'
+    put:
+      tags: [ペット]
+      operationId: updatePet
+      summary: ペットのプロフィールを更新する
+      description: |
+        ペットのプロフィールを丸ごと置き換えます。飼い主だけが更新できます。
+        項目を省略すると null（真偽値は false）として扱うので、変えない項目も今の値を送ってください。
+        プロフィール画像はこの API では変わりません。
+
+        入力チェック（400）は、ペットの存在や飼い主かどうかの確認（404・403）より先に行います。
+        ただし誕生日の組み合わせのチェックは、飼い主の確認の後に行います。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PetRequest'
+            example:
+              name: ポチ
+              species: DOG
+              bio: 柴犬の男の子。最近はフリスビーも覚えた。
+              birthYear: 2019
+              birthMonth: 5
+              birthDay: 10
+              birthdayPublic: true
+              memorial: false
+      responses:
+        '200':
+          description: 更新後のペット
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PetResponse'
+              examples:
+                更新した後:
+                  value:
+                    id: 1
+                    name: ポチ
+                    species: DOG
+                    bio: 柴犬の男の子。最近はフリスビーも覚えた。
+                    avatarUrl: /api/images/seed-avatar-pochi.svg
+                    owner:
+                      id: 1
+                      displayName: はな
+                    birthday:
+                      year: 2019
+                      month: 5
+                      day: 10
+                    birthdayPublic: true
+                    memorial: false
+                    followerCount: 2
+                    postCount: 2
+                    followedByMe: false
+                    mine: true
+        '400':
+          $ref: '#/components/responses/PetValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PetNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/pets/{id}/avatar:
+    parameters:
+      - $ref: '#/components/parameters/PetIdPath'
+    post:
+      tags: [ペット]
+      operationId: updatePetAvatar
+      summary: プロフィール画像を設定する
+      description: |
+        ペットのプロフィール画像をアップロードして差し替えます。飼い主だけが設定できます。
+        画像は JPEG・PNG・GIF・WebP のいずれかで、5MB までです。形式は、送られてきた Content-Type で判断します。
+        差し替え前の画像ファイルは削除しません。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image:
+                  type: string
+                  contentMediaType: application/octet-stream
+                  description: 画像ファイル（JPEG・PNG・GIF・WebP、5MB まで）
+            encoding:
+              image:
+                contentType: image/jpeg, image/png, image/gif, image/webp
+      responses:
+        '200':
+          description: 更新後のペット。`avatarUrl` はアップロードした画像の URL（`/api/images/{UUID}.{拡張子}`）になる
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PetResponse'
+              examples:
+                アップロードした後:
+                  value:
+                    id: 1
+                    name: ポチ
+                    species: DOG
+                    bio: 柴犬の男の子。ボールを追いかけるのが大好き。
+                    avatarUrl: /api/images/8d1c2f4a-6b3e-4f7a-9c5d-2e1b0a9f8c7d.png
+                    owner:
+                      id: 1
+                      displayName: はな
+                    birthday:
+                      year: 2019
+                      month: 5
+                      day: 10
+                    birthdayPublic: true
+                    memorial: false
+                    followerCount: 2
+                    postCount: 2
+                    followedByMe: false
+                    mine: true
+        '400':
+          description: |
+            画像に問題がある。
+            - `image` 項目がない、またはパスの ID が数値でない：Spring Boot 標準の形（`SpringDefaultError`）で返る
+            - ファイルが空、または対応していない形式：`ErrorResponse` で返る
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - $ref: '#/components/schemas/SpringDefaultError'
+              examples:
+                対応していない形式:
+                  $ref: '#/components/examples/UnsupportedImageType'
+                空のファイル:
+                  $ref: '#/components/examples/EmptyImage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PetNotFound'
+        '413':
+          $ref: '#/components/responses/ImageTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/me/pets:
+    get:
+      tags: [ペット]
+      operationId: listMyPets
+      summary: 自分のペット一覧
+      description: ログイン中のユーザーが飼い主のペットを、登録が古い順に返します。
+      responses:
+        '200':
+          description: 自分のペットの一覧（いなければ空の配列）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PetResponse'
+              example:
+                - id: 1
+                  name: ポチ
+                  species: DOG
+                  bio: 柴犬の男の子。ボールを追いかけるのが大好き。
+                  avatarUrl: /api/images/seed-avatar-pochi.svg
+                  owner:
+                    id: 1
+                    displayName: はな
+                  birthday:
+                    year: 2019
+                    month: 5
+                    day: 10
+                  birthdayPublic: true
+                  memorial: false
+                  followerCount: 2
+                  postCount: 2
+                  followedByMe: false
+                  mine: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/me/following:
+    get:
+      tags: [ペット]
+      operationId: listFollowingPets
+      summary: フォローしているペット一覧
+      description: ログイン中のユーザーがフォローしているペットを返します。並び順は決まっていません。
+      responses:
+        '200':
+          description: フォローしているペットの一覧（いなければ空の配列）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PetResponse'
+              example:
+                - id: 3
+                  name: ココ
+                  species: DOG
+                  bio: トイプードル。おふろはちょっと苦手。
+                  avatarUrl: /api/images/seed-avatar-coco.svg
+                  owner:
+                    id: 2
+                    displayName: たろう
+                  birthday:
+                    year: 2021
+                    month: 7
+                    day: 22
+                  birthdayPublic: true
+                  memorial: false
+                  followerCount: 2
+                  postCount: 2
+                  followedByMe: true
+                  mine: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/pets/{petId}/follow:
+    parameters:
+      - name: petId
+        in: path
+        required: true
+        description: ペットの ID
+        schema:
+          type: integer
+          format: int64
+        example: 3
+    put:
+      tags: [フォロー]
+      operationId: followPet
+      summary: ペットをフォローする
+      description: |
+        ペットをフォローします。すでにフォローしている場合は何もせず、同じく 204 を返します。
+        自分のペットはフォローできません。
+      responses:
+        '204':
+          description: フォローした（またはフォロー済みだった）
+        '400':
+          description: |
+            - 自分のペットをフォローしようとした：`ErrorResponse` で返る
+            - パスの ID が数値でない：Spring Boot 標準の形（`SpringDefaultError`）で返る
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - $ref: '#/components/schemas/SpringDefaultError'
+              examples:
+                自分のペット:
+                  value:
+                    message: 自分のペットはフォローできません
+                    errors: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PetNotFound'
+    delete:
+      tags: [フォロー]
+      operationId: unfollowPet
+      summary: フォローをやめる
+      description: |
+        ペットのフォローをやめます。フォローしていない場合や、ペットが存在しない場合も、何もせず 204 を返します。
+      responses:
+        '204':
+          description: フォローをやめた（またはフォローしていなかった）
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/timeline:
+    get:
+      tags: [投稿]
+      operationId: getTimeline
+      summary: タイムライン
+      description: |
+        フォローしているペットと、自分のペットの投稿を、新しい順に1ページ20件ずつ返します。
+        自分のペットもフォローしているペットもいない場合は、空の配列を返します。
+      parameters:
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: 投稿の一覧
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items:
+                  $ref: '#/components/schemas/PostResponse'
+              example:
+                - id: 1
+                  pet:
+                    id: 1
+                    name: ポチ
+                    species: DOG
+                    avatarUrl: /api/images/seed-avatar-pochi.svg
+                    memorial: false
+                  caption: 今日もボールあそび！ 何回でも投げてほしいワン
+                  imageUrl: /api/images/seed-post-pochi-1.svg
+                  createdAt: '2026-12-19T12:00:00Z'
+                  likeCount: 2
+                  likedByMe: false
+                  commentCount: 2
+                  mine: true
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/pets/{petId}/posts:
+    get:
+      tags: [投稿]
+      operationId: listPetPosts
+      summary: ペットの投稿一覧
+      description: ペットの投稿を、新しい順に1ページ20件ずつ返します。
+      parameters:
+        - name: petId
+          in: path
+          required: true
+          description: ペットの ID
+          schema:
+            type: integer
+            format: int64
+          example: 1
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: 投稿の一覧
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items:
+                  $ref: '#/components/schemas/PostResponse'
+              example:
+                - id: 1
+                  pet:
+                    id: 1
+                    name: ポチ
+                    species: DOG
+                    avatarUrl: /api/images/seed-avatar-pochi.svg
+                    memorial: false
+                  caption: 今日もボールあそび！ 何回でも投げてほしいワン
+                  imageUrl: /api/images/seed-post-pochi-1.svg
+                  createdAt: '2026-12-19T12:00:00Z'
+                  likeCount: 2
+                  likedByMe: false
+                  commentCount: 2
+                  mine: true
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PetNotFound'
+
+  /api/posts:
+    post:
+      tags: [投稿]
+      operationId: createPost
+      summary: 写真を投稿する
+      description: |
+        自分のペットとして写真を投稿します。画像は必須で、JPEG・PNG・GIF・WebP のいずれか、5MB までです。
+        ひとことは省略でき、空白だけなら null として保存します。前後の空白は取り除きます。
+
+        チェックは次の順に行います：ペットが存在するか（404）→ 自分のペットか（403）→ ひとことの長さ（400）→ 画像（400）。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [petId, image]
+              properties:
+                petId:
+                  type: integer
+                  format: int64
+                  description: 投稿するペットの ID（自分のペットに限る）
+                caption:
+                  type: string
+                  maxLength: 1000
+                  description: ひとこと（省略できる）
+                image:
+                  type: string
+                  contentMediaType: application/octet-stream
+                  description: 画像ファイル（JPEG・PNG・GIF・WebP、5MB まで）
+            encoding:
+              image:
+                contentType: image/jpeg, image/png, image/gif, image/webp
+            example:
+              petId: 1
+              caption: 今日もボールあそび！ 何回でも投げてほしいワン
+              image: (画像ファイル)
+      responses:
+        '201':
+          description: 投稿した
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostResponse'
+              example:
+                id: 11
+                pet:
+                  id: 1
+                  name: ポチ
+                  species: DOG
+                  avatarUrl: /api/images/seed-avatar-pochi.svg
+                  memorial: false
+                caption: 今日もボールあそび！ 何回でも投げてほしいワン
+                imageUrl: /api/images/3f2b8c1e-5d4a-4b7e-9c2f-1a6e8d0b4c3a.jpg
+                createdAt: '2026-12-22T03:15:00Z'
+                likeCount: 0
+                likedByMe: false
+                commentCount: 0
+                mine: true
+        '400':
+          description: |
+            入力に問題がある。
+            - `petId` がない、または数値でない：Spring Boot 標準の形（`SpringDefaultError`）で返る
+            - ひとことが1000文字を超える、画像がない・空・対応していない形式：`ErrorResponse` で返る
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - $ref: '#/components/schemas/SpringDefaultError'
+              examples:
+                ひとことが長すぎる:
+                  value:
+                    message: ひとことは1000文字までです
+                    errors: {}
+                画像がない:
+                  $ref: '#/components/examples/EmptyImage'
+                対応していない形式:
+                  $ref: '#/components/examples/UnsupportedImageType'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PetNotFound'
+        '413':
+          $ref: '#/components/responses/ImageTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/posts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PostIdPath'
+    get:
+      tags: [投稿]
+      operationId: getPost
+      summary: 投稿を1件取得する
+      responses:
+        '200':
+          description: 投稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostResponse'
+              examples:
+                自分のペットの投稿:
+                  $ref: '#/components/examples/MyPost'
+                ほかの人のペットの投稿:
+                  $ref: '#/components/examples/OthersPost'
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PostNotFound'
+    delete:
+      tags: [投稿]
+      operationId: deletePost
+      summary: 投稿を削除する
+      description: |
+        投稿を削除します。投稿したペットの飼い主だけが削除できます。
+        投稿についたいいねとコメントも一緒に削除されます。画像ファイルは削除しません。
+      responses:
+        '204':
+          description: 削除した
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/PostNotFound'
+
+  /api/posts/{id}/like:
+    parameters:
+      - $ref: '#/components/parameters/PostIdPath'
+    put:
+      tags: [いいね]
+      operationId: likePost
+      summary: いいねする
+      description: 投稿にいいねします。すでにいいねしている場合は何もせず、同じく 204 を返します。自分のペットの投稿にもいいねできます。
+      responses:
+        '204':
+          description: いいねした（またはいいね済みだった）
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PostNotFound'
+    delete:
+      tags: [いいね]
+      operationId: unlikePost
+      summary: いいねを取り消す
+      description: いいねを取り消します。いいねしていない場合や、投稿が存在しない場合も、何もせず 204 を返します。
+      responses:
+        '204':
+          description: 取り消した（またはいいねしていなかった）
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/posts/{id}/comments:
+    parameters:
+      - $ref: '#/components/parameters/PostIdPath'
+    get:
+      tags: [コメント]
+      operationId: listComments
+      summary: コメント一覧
+      description: 投稿についたコメントを、古い順にすべて返します。ページングはありません。
+      responses:
+        '200':
+          description: コメントの一覧（なければ空の配列）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CommentResponse'
+              example:
+                - id: 1
+                  user:
+                    id: 2
+                    displayName: たろう
+                  body: いい笑顔！
+                  createdAt: '2026-12-19T13:20:00Z'
+                  mine: false
+                - id: 2
+                  user:
+                    id: 3
+                    displayName: ゆき
+                  body: ポチくん元気いっぱいですね
+                  createdAt: '2026-12-19T14:05:00Z'
+                  mine: false
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PostNotFound'
+    post:
+      tags: [コメント]
+      operationId: addComment
+      summary: コメントする
+      description: 投稿にコメントします。本文の前後の空白は取り除いて保存します。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentRequest'
+            example:
+              body: いい笑顔！
+      responses:
+        '201':
+          description: コメントした
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentResponse'
+              example:
+                id: 11
+                user:
+                  id: 1
+                  displayName: はな
+                body: いい笑顔！
+                createdAt: '2026-12-22T03:20:00Z'
+                mine: true
+        '400':
+          description: |
+            - 本文が空、または500文字を超える：`ErrorResponse` で返る
+            - パスの ID が数値でない、JSON が壊れている：Spring Boot 標準の形（`SpringDefaultError`）で返る
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - $ref: '#/components/schemas/SpringDefaultError'
+              examples:
+                本文が空:
+                  value:
+                    message: 入力内容を確認してください
+                    errors:
+                      body: 空白は許可されていません
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PostNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/posts/{id}/comments/{commentId}:
+    parameters:
+      - $ref: '#/components/parameters/PostIdPath'
+      - name: commentId
+        in: path
+        required: true
+        description: コメントの ID
+        schema:
+          type: integer
+          format: int64
+        example: 11
+    delete:
+      tags: [コメント]
+      operationId: deleteComment
+      summary: コメントを削除する
+      description: |
+        コメントを削除します。コメントを書いた本人だけが削除できます。
+        投稿したペットの飼い主でも、ほかの人のコメントは削除できません。
+      responses:
+        '204':
+          description: 削除した
+        '400':
+          $ref: '#/components/responses/DefaultBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: コメントが存在しない、またはそのコメントが指定した投稿のものではない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: コメントが見つかりません
+                errors: {}
+
+  /api/images/{key}:
+    get:
+      tags: [画像]
+      operationId: getImage
+      summary: 画像を取得する
+      description: |
+        アップロードした画像、またはサンプルデータの画像を返します。ログインは不要です。
+        `PetResponse.avatarUrl` や `PostResponse.imageUrl` に入っている URL がこの API を指します。
+        キーが `seed-` で始まる画像はサンプルデータ用の SVG です。
+        Content-Type はファイルの拡張子から決めます。ブラウザに7日間キャッシュさせます。
+        ログインなしで使えるのは GET だけです。HEAD で問い合わせると、ログインしていない場合は 401 になります。
+      security: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          description: 画像のキー（ファイル名）。英数字で始まり、英数字・`.`・`_`・`-` だけを含む
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+          examples:
+            アップロードした画像:
+              value: 3f2b8c1e-5d4a-4b7e-9c2f-1a6e8d0b4c3a.jpg
+            サンプル画像:
+              value: seed-avatar-pochi.svg
+      responses:
+        '200':
+          description: 画像の本体
+          headers:
+            Cache-Control:
+              description: 7日間キャッシュできる
+              schema:
+                type: string
+              example: max-age=604800
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                contentMediaType: image/jpeg
+            image/png:
+              schema:
+                type: string
+                contentMediaType: image/png
+            image/gif:
+              schema:
+                type: string
+                contentMediaType: image/gif
+            image/webp:
+              schema:
+                type: string
+                contentMediaType: image/webp
+            image/svg+xml:
+              schema:
+                type: string
+                contentMediaType: image/svg+xml
+        '404':
+          description: 画像が存在しない、またはキーに使えない文字が含まれている
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: 画像が見つかりません
+                errors: {}
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: |
+        ログイン（または登録）で発行されるセッション Cookie。HttpOnly、SameSite=Lax。
+        ブラウザが自動で送るので、画面のコードで扱う必要はない。
+
+  headers:
+    SetSessionCookie:
+      description: セッション Cookie
+      schema:
+        type: string
+      example: JSESSIONID=4B3F0C2A9D8E7F6A5B4C3D2E1F0A9B8C; Path=/; HttpOnly; SameSite=Lax
+
+  parameters:
+    PetIdPath:
+      name: id
+      in: path
+      required: true
+      description: ペットの ID
+      schema:
+        type: integer
+        format: int64
+      example: 1
+    PostIdPath:
+      name: id
+      in: path
+      required: true
+      description: 投稿の ID
+      schema:
+        type: integer
+        format: int64
+      example: 1
+    Page:
+      name: page
+      in: query
+      required: false
+      description: ページ番号（0 始まり）。負の値は 0 として扱う。1ページは20件
+      schema:
+        type: integer
+        default: 0
+      example: 0
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password, displayName]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: メールアドレス（ログインに使う）
+        password:
+          type: string
+          minLength: 8
+          maxLength: 100
+          description: パスワード
+        displayName:
+          type: string
+          maxLength: 50
+          description: 飼い主の表示名（空白だけは不可）
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          description: メールアドレス（大文字・小文字は区別しない）
+        password:
+          type: string
+          description: パスワード
+
+    MeResponse:
+      type: object
+      required: [id, email, displayName]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: ユーザー ID
+        email:
+          type: string
+          description: メールアドレス
+        displayName:
+          type: string
+          description: 表示名
+
+    UserSummary:
+      type: object
+      description: ユーザー（飼い主・コメントした人）の要約。メールアドレスは含まない
+      required: [id, displayName]
+      properties:
+        id:
+          type: integer
+          format: int64
+        displayName:
+          type: string
+
+    Species:
+      type: string
+      enum: [DOG, CAT, OTHER]
+      description: ペットの種類。DOG＝犬、CAT＝猫、OTHER＝そのほか
+
+    Birthday:
+      type: object
+      description: 誕生日。年が不明な場合、year は null
+      required: [year, month, day]
+      properties:
+        year:
+          type: [integer, 'null']
+        month:
+          type: integer
+          minimum: 1
+          maximum: 12
+        day:
+          type: integer
+          minimum: 1
+          maximum: 31
+
+    PetRequest:
+      type: object
+      description: |
+        ペットの登録・更新の内容。
+        誕生日は年・月・日を別々に送ります。月と日は両方そろえて指定し、年は省略できます（年が不明な場合）。
+        誕生日を登録しない場合は、年・月・日をすべて null にします。
+        `birthdayPublic` と `memorial` を省略すると false になります。
+      required: [name, species]
+      properties:
+        name:
+          type: string
+          maxLength: 50
+          description: 名前（空白だけは不可。前後の空白は取り除く）
+        species:
+          $ref: '#/components/schemas/Species'
+        bio:
+          type: [string, 'null']
+          maxLength: 500
+          description: 自己紹介。空白だけなら null として保存する
+        birthYear:
+          type: [integer, 'null']
+          minimum: 1900
+          maximum: 9999
+          description: 誕生年（不明なら null）
+        birthMonth:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 12
+          description: 誕生月
+        birthDay:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 31
+          description: 誕生日の日
+        birthdayPublic:
+          type: boolean
+          default: false
+          description: 誕生日をほかのユーザーに公開するか。画面の初期値は true
+        memorial:
+          type: boolean
+          default: false
+          description: 亡くなったペットのメモリアルアカウントか
+
+    PetSummary:
+      type: object
+      description: ペットの要約（投稿に付けて返す）
+      required: [id, name, species, avatarUrl, memorial]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        species:
+          $ref: '#/components/schemas/Species'
+        avatarUrl:
+          type: [string, 'null']
+          description: プロフィール画像の URL（`/api/images/{key}`）。未設定なら null
+        memorial:
+          type: boolean
+          description: メモリアルアカウントか
+
+    PetResponse:
+      type: object
+      description: ペットのプロフィール
+      required: [id, name, species, bio, avatarUrl, owner, birthday, birthdayPublic, memorial,
+                 followerCount, postCount, followedByMe, mine]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        species:
+          $ref: '#/components/schemas/Species'
+        bio:
+          type: [string, 'null']
+          description: 自己紹介。未設定なら null
+        avatarUrl:
+          type: [string, 'null']
+          description: プロフィール画像の URL（`/api/images/{key}`）。未設定なら null
+        owner:
+          $ref: '#/components/schemas/UserSummary'
+        birthday:
+          description: |
+            誕生日。次の場合は null になる。
+            - 誕生日が未登録
+            - 誕生日が非公開で、見ている人が飼い主でない
+          oneOf:
+            - $ref: '#/components/schemas/Birthday'
+            - type: 'null'
+        birthdayPublic:
+          type: boolean
+          description: 誕生日を公開しているか（誰にでも返す）
+        memorial:
+          type: boolean
+          description: メモリアルアカウントか
+        followerCount:
+          type: integer
+          format: int64
+          description: フォロワー数
+        postCount:
+          type: integer
+          format: int64
+          description: 投稿数
+        followedByMe:
+          type: boolean
+          description: ログイン中のユーザーがフォローしているか
+        mine:
+          type: boolean
+          description: ログイン中のユーザーが飼い主か
+
+    PostResponse:
+      type: object
+      description: 投稿
+      required: [id, pet, caption, imageUrl, createdAt, likeCount, likedByMe, commentCount, mine]
+      properties:
+        id:
+          type: integer
+          format: int64
+        pet:
+          $ref: '#/components/schemas/PetSummary'
+        caption:
+          type: [string, 'null']
+          description: ひとこと。なければ null
+        imageUrl:
+          type: string
+          description: 画像の URL（`/api/images/{key}`）
+        createdAt:
+          type: string
+          format: date-time
+          description: 投稿日時（UTC）
+        likeCount:
+          type: integer
+          format: int64
+          description: いいねの数
+        likedByMe:
+          type: boolean
+          description: ログイン中のユーザーがいいねしているか
+        commentCount:
+          type: integer
+          format: int64
+          description: コメントの数
+        mine:
+          type: boolean
+          description: ログイン中のユーザーが、投稿したペットの飼い主か（削除できるか）
+
+    CommentRequest:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          maxLength: 500
+          description: コメントの本文（空白だけは不可）
+
+    CommentResponse:
+      type: object
+      required: [id, user, body, createdAt, mine]
+      properties:
+        id:
+          type: integer
+          format: int64
+        user:
+          $ref: '#/components/schemas/UserSummary'
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          description: コメントした日時（UTC）
+        mine:
+          type: boolean
+          description: ログイン中のユーザーが書いたコメントか（削除できるか）
+
+    ErrorResponse:
+      type: object
+      description: アプリが返すエラー
+      required: [message, errors]
+      properties:
+        message:
+          type: string
+          description: 画面にそのまま出せる日本語のメッセージ
+        errors:
+          type: object
+          description: 入力チェックのエラーのとき、項目名ごとのメッセージ。それ以外は空のオブジェクト
+          additionalProperties:
+            type: string
+
+    SpringDefaultError:
+      type: object
+      description: アプリの例外ハンドラーを通らなかったエラー（Spring Boot 標準の形）
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        error:
+          type: string
+        path:
+          type: string
+      example:
+        timestamp: '2026-12-22T03:15:00.000+00:00'
+        status: 400
+        error: Bad Request
+        path: /api/pets
+
+  responses:
+    Unauthorized:
+      description: ログインしていない（本文なし）
+    Forbidden:
+      description: 飼い主・本人ではないので操作できない
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            message: この操作はできません
+            errors: {}
+    PetNotFound:
+      description: ペットが存在しない
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            message: ペットが見つかりません
+            errors: {}
+    PostNotFound:
+      description: 投稿が存在しない
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            message: 投稿が見つかりません
+            errors: {}
+    ImageTooLarge:
+      description: 画像が5MBを超えている（リクエスト全体が6MBを超えた場合も同じ）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            message: 画像のサイズは5MBまでです
+            errors: {}
+    DefaultBadRequest:
+      description: パスの ID やクエリの page が数値でない（Spring Boot 標準の形で返る）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SpringDefaultError'
+    UnsupportedMediaType:
+      description: リクエストの Content-Type が違う（Spring Boot 標準の形で返る）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SpringDefaultError'
+    PetValidationError:
+      description: |
+        入力内容に誤りがある。
+        - 項目ごとのチェック（名前が空、文字数の超過、数値の範囲外など）：`errors` に項目名ごとのメッセージが入る
+        - 誕生日の組み合わせのチェック：`message` に理由が入り、`errors` は空
+          - 月と日の片方だけ、または年だけを指定した：「誕生日は月と日を指定してください」
+          - 存在しない日付（4月31日、うるう年でない年の2月29日など）：「存在しない日付です」。年がない2月29日は登録できる
+        - JSON が壊れている、`species` が定義外の値、（更新のとき）パスの ID が数値でない：Spring Boot 標準の形（`SpringDefaultError`）で返る
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ErrorResponse'
+              - $ref: '#/components/schemas/SpringDefaultError'
+          examples:
+            項目ごとのチェック:
+              value:
+                message: 入力内容を確認してください
+                errors:
+                  name: 空白は許可されていません
+                  species: null は許可されていません
+            月と日がそろっていない:
+              value:
+                message: 誕生日は月と日を指定してください
+                errors: {}
+            存在しない日付:
+              value:
+                message: 存在しない日付です
+                errors: {}
+
+  examples:
+    PochiAsOtherUser:
+      summary: 飼い主以外がペットを見た場合
+      value:
+        id: 1
+        name: ポチ
+        species: DOG
+        bio: 柴犬の男の子。ボールを追いかけるのが大好き。
+        avatarUrl: /api/images/seed-avatar-pochi.svg
+        owner:
+          id: 1
+          displayName: はな
+        birthday:
+          year: 2019
+          month: 5
+          day: 10
+        birthdayPublic: true
+        memorial: false
+        followerCount: 2
+        postCount: 2
+        followedByMe: true
+        mine: false
+    PrivateBirthdayAsOtherUser:
+      summary: 誕生日が非公開のペットを、飼い主以外が見た場合
+      value:
+        id: 2
+        name: ミケ
+        species: CAT
+        bio: 三毛猫の女の子。箱があると必ず入る。
+        avatarUrl: /api/images/seed-avatar-mike.svg
+        owner:
+          id: 1
+          displayName: はな
+        birthday: null
+        birthdayPublic: false
+        memorial: false
+        followerCount: 1
+        postCount: 2
+        followedByMe: true
+        mine: false
+    MyPost:
+      summary: 自分のペットの投稿
+      value:
+        id: 1
+        pet:
+          id: 1
+          name: ポチ
+          species: DOG
+          avatarUrl: /api/images/seed-avatar-pochi.svg
+          memorial: false
+        caption: 今日もボールあそび！ 何回でも投げてほしいワン
+        imageUrl: /api/images/seed-post-pochi-1.svg
+        createdAt: '2026-12-19T12:00:00Z'
+        likeCount: 2
+        likedByMe: false
+        commentCount: 2
+        mine: true
+    OthersPost:
+      summary: ほかの人のペットの投稿
+      value:
+        id: 5
+        pet:
+          id: 3
+          name: ココ
+          species: DOG
+          avatarUrl: /api/images/seed-avatar-coco.svg
+          memorial: false
+        caption: はじめてのドッグラン！ 走りまわって大満足
+        imageUrl: /api/images/seed-post-coco-1.svg
+        createdAt: '2026-12-20T10:00:00Z'
+        likeCount: 2
+        likedByMe: true
+        commentCount: 1
+        mine: false
+    UnsupportedImageType:
+      summary: 対応していない形式の画像
+      value:
+        message: JPEG・PNG・GIF・WebP の画像を選んでください
+        errors: {}
+    EmptyImage:
+      summary: 画像が空、または選ばれていない
+      value:
+        message: 画像を選んでください
+        errors: {}
