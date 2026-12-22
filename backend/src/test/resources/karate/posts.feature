@@ -214,7 +214,12 @@ Feature: 投稿 API（投稿・取得・削除・ペットごとの投稿一覧�
     And cookie JSESSIONID = owner.sessionId
     When method get
     Then status 200
-    And match response == created.post
+    # docs/open-questions.md 11：作成直後の createdAt はナノ秒まで、取得したものは DB に合わせてマイクロ秒に丸められる（Linux で差が出る）
+    And match response == karate.merge(created.post, { createdAt: '#string' })
+    * def Instant = Java.type('java.time.Instant')
+    * def Duration = Java.type('java.time.Duration')
+    * def gapNanos = Duration.between(Instant.parse(created.post.createdAt), Instant.parse(response.createdAt)).abs().toNanos()
+    * assert gapNanos < 1000
 
     Given path '/api/posts', created.postId
     And cookie JSESSIONID = other.sessionId
