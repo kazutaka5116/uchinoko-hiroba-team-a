@@ -604,6 +604,7 @@ paths:
                     species: DOG
                     avatarUrl: /api/images/seed-avatar-coco.svg
                     memorial: false
+                  latestPostId: 5
         '401':
           $ref: '#/components/responses/Unauthorized'
 
@@ -1365,7 +1366,7 @@ components:
     BirthdayNotification:
       type: object
       description: 誕生日のお知らせ（今日が誕生日の、フォローしているペット）
-      required: [id, pet]
+      required: [id, pet, latestPostId]
       properties:
         id:
           type: integer
@@ -1373,6 +1374,12 @@ components:
           description: お知らせの ID
         pet:
           $ref: '#/components/schemas/PetSummary'
+        latestPostId:
+          type: [integer, 'null']
+          format: int64
+          description: |
+            そのペットのいちばん新しい投稿の ID（お祝いコメントを書きに行く先）。投稿がなければ null。
+            新しさは、ペットの投稿一覧と同じ並び順（作成日時の新しい順、同じなら ID の大きい順）で決める
 
     PetResponse:
       type: object

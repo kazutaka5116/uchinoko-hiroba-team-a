@@ -30,7 +30,7 @@ Feature: 誕生日のお知らせ API
       """
     * def name = 'モモ-' + uniq()
 
-  Scenario: フォローしていて誕生日が公開されている子は、今日（日本時間）が誕生日なら一覧に出る
+  Scenario: フォローしていて誕生日が公開されている子は、今日（日本時間）が誕生日なら一覧に出る（投稿がなければ latestPostId は null）
     * call setNow { sessionId: '#(fan.sessionId)', now: '2027-05-10T12:00:00+09:00' }
     * def petId = createPet(name, 5, 10, true)
     * follow(petId)
@@ -44,7 +44,7 @@ Feature: 誕生日のお知らせ API
     And cookie JSESSIONID = fan.sessionId
     When method get
     Then status 200
-    And match response == [{ id: '#number', pet: { id: '#(petId)', name: '#(name)', species: 'DOG', avatarUrl: null, memorial: false } }]
+    And match response == [{ id: '#number', pet: { id: '#(petId)', name: '#(name)', species: 'DOG', avatarUrl: null, memorial: false }, latestPostId: null }]
 
   Scenario: フォローしていない子は、今日が誕生日でも一覧に出ない
     * call setNow { sessionId: '#(fan.sessionId)', now: '2027-05-10T12:00:00+09:00' }
@@ -164,6 +164,48 @@ Feature: 誕生日のお知らせ API
     When method get
     Then status 200
     And match response[*].pet.id == [#(petId)]
+
+  Scenario: 投稿がある子は、いちばん新しい投稿の ID が latestPostId に入る
+    * call setNow { sessionId: '#(fan.sessionId)', now: '2027-05-10T12:00:00+09:00' }
+    * def petId = createPet(name, 5, 10, true)
+    * follow(petId)
+    * def createPost = read('classpath:karate/common/create-post.feature')
+    * def first = call createPost { sessionId: '#(owner.sessionId)', petId: '#(petId)', caption: 'はじめてのおさんぽ' }
+    * def latest = call createPost { sessionId: '#(owner.sessionId)', petId: '#(petId)', caption: 'きのうのおやつ' }
+
+    Given path '/api/test/birthday-notifications'
+    And cookie JSESSIONID = fan.sessionId
+    When method post
+    Then status 204
+
+    Given path '/api/me/following/birthdays'
+    And cookie JSESSIONID = fan.sessionId
+    When method get
+    Then status 200
+    And match response[*].pet.id == [#(petId)]
+    And match response[0].latestPostId == latest.postId
+
+  Scenario: 誕生日の子が複数いても、それぞれの子のいちばん新しい投稿の ID が入る
+    * call setNow { sessionId: '#(fan.sessionId)', now: '2027-05-10T12:00:00+09:00' }
+    * def momo = createPet(name, 5, 10, true)
+    * def sora = createPet('ソラ-' + uniq(), 5, 10, true)
+    * follow(momo)
+    * follow(sora)
+    * def createPost = read('classpath:karate/common/create-post.feature')
+    * def momoPost = call createPost { sessionId: '#(owner.sessionId)', petId: '#(momo)' }
+    * def soraPost = call createPost { sessionId: '#(owner.sessionId)', petId: '#(sora)' }
+
+    Given path '/api/test/birthday-notifications'
+    And cookie JSESSIONID = fan.sessionId
+    When method post
+    Then status 204
+
+    Given path '/api/me/following/birthdays'
+    And cookie JSESSIONID = fan.sessionId
+    When method get
+    Then status 200
+    And match response contains deep { pet: { id: '#(momo)' }, latestPostId: '#(momoPost.postId)' }
+    And match response contains deep { pet: { id: '#(sora)' }, latestPostId: '#(soraPost.postId)' }
 
   Scenario: ログインしていないと 401 になる
     Given path '/api/me/following/birthdays'

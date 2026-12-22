@@ -49,6 +49,8 @@ export interface PetSummary {
 export interface BirthdayNotification {
   id: number
   pet: PetSummary
+  /** いちばん新しい投稿の ID（お祝いコメントを書きに行く先）。投稿がなければ null */
+  latestPostId: number | null
 }
 
 export interface Post {
